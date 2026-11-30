@@ -1,0 +1,112 @@
+# ============================================================
+# distribute.py - main() configuration
+# ============================================================
+
+internal_only: true
+
+# ------------------------------------------------------------------
+# Segment subsets
+# Filters applied to mode, timeperiod, purpose, and direction across all inputs.
+# Each value can be a single integer or a list of integers.
+# Full available ranges:
+#   mode:       1-8
+#   timeperiod: 1-8
+#   purpose:    1-8, 11-18
+#   direction:  0-2  (0=nhb, 1=hb_fr, 2=hb_to)
+# ------------------------------------------------------------------
+mode_subset:
+  - 2
+  # cyclesrc/caf/distribute/scripts/distribute_config_bike.yml
+timeperiod_subset:
+  - 1
+  - 2
+  - 3
+  - 4
+purpose_subset:
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
+  - 11
+  - 12
+  - 13
+  - 14
+  - 15
+  - 16
+  - 17
+  - 18
+direction_subset:
+  - 0
+  - 1
+  - 2
+
+# ------------------------------------------------------------------
+# TLD lookup file (zone-to-TLD-area mapping)
+# ------------------------------------------------------------------
+tld_lookup_path: D:\normits\data\lookups\output\cumbria_local_to_normits_tld_lookup.csv
+
+# ------------------------------------------------------------------
+# Zoning systems (names passed to cb.ZoningSystem.get_zoning())
+# ------------------------------------------------------------------
+zone_system: cumbria_local
+
+# ------------------------------------------------------------------
+# Cost files (MatrixFiles)
+# ------------------------------------------------------------------
+cost_files:
+  naming_order:
+    - m
+  folder_path: D:\normits\localisation\distribution\costs
+  filename_template: "cumbria_local_costs_{slice_name}.csv"
+
+# ------------------------------------------------------------------
+# Trip Length Distribution files
+# naming_order: segment order used to generate filenames (p, direction_od)
+# filename_template: template for TLD filenames. Note: the generated
+#   slice name has direction strings substituted before use:
+#   "fr" -> "hb_fr", "to" -> "hb_to"  (e.g. p1_fr -> filled_p1_hb_fr.csv)
+# ------------------------------------------------------------------
+tld_files:
+  naming_order:
+    - p
+    - direction_od
+  folder_path: D:\normits\localisation\distribution\tld
+  filename_template: "NTS_tld_{slice_name}.csv"
+
+# ------------------------------------------------------------------
+# Trip end input files (.dvec format)
+# Only the paths relevant to the direction_od subsets above are loaded.
+#   direction_od=0 -> prod_nhb / attr_nhb
+#   direction_od=1 -> hb_prod_fr / hb_attr_fr
+#   direction_od=2 -> hb_prod_to / hb_attr_to
+# ------------------------------------------------------------------
+trip_ends:  
+  prod_nhb:    D:\tem\local\Core\nhb_productions\nhb_cumbria_local_tem_segmented_fr_2023.dvec
+  attr_nhb:    D:\tem\local\Core\nhb_attractions\nhb_cumbria_local_tem_segmented_fr_2023.dvec
+  hb_prod_fr:  D:\tem\local\Core\hb_productions\hb_cumbria_local_tem_segmented_fr_2023.dvec
+  hb_attr_fr:  D:\tem\local\Core\hb_attractions\hb_cumbria_local_tem_segmented_fr_2023.dvec
+  hb_prod_to:  D:\tem\local\Core\hb_productions\hb_cumbria_local_tem_segmented_to_2023.dvec
+  hb_attr_to:  D:\tem\local\Core\hb_attractions\hb_cumbria_local_tem_segmented_to_2023.dvec
+
+# ------------------------------------------------------------------
+# Gravity model run name (used for output folder naming)
+# ------------------------------------------------------------------
+gm_run_name: test
+
+# ------------------------------------------------------------------
+# Output directory for all results
+# ------------------------------------------------------------------
+output_path: D:\normits\localisation\distribution\distribute_outputs\bike
+
+# ------------------------------------------------------------------
+# Maximum number of parallel processes
+# Recommendations:
+#   2 for full runs (RAM can spike to 50-60 GB)
+#   3-4 for testing individual time periods
+# Note: automatically set to 0 (serial) when run_gm is false
+# ------------------------------------------------------------------
+max_process: 0

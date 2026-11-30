@@ -50,6 +50,11 @@ class DistributeConf(BaseConfig):
     direction_subset : Subset of directions to include in the run.
     tld_lookup_path : File path to the TLD lookup CSV file.
     zone_system : Name of the zoning system used for matrices.
+    sector_system : Name of the sector system used for related zone system.
+    zone_to_sector_lookup : Dictionary containing the file path and column mapping for
+                            the zone to sector lookup CSV.
+    adj_target_matrices : Dictionary containing configuration for sector target matrices, 
+                          including naming order, folder path, and filename template.
     cost_files : Dictionary containing configuration for cost matrix files, including
                 naming order, folder path, and filename template.
     tld_files : Dictionary containing configuration for TLD files, including naming
@@ -58,6 +63,10 @@ class DistributeConf(BaseConfig):
                 and attraction vectors for NHB and HB (fr and to).
     gm_run_name : Identifier name for the gravity model run, used in output naming.
     output_path : Root output directory where results will be written.
+    run_options : Dictionary specifying which steps to execute (run_gm, run_adjust).
+    adj_target_options : Dictionary specifying adjustment target options (triple_targ,
+                         o_target, d_target, sec_target) with apply flag
+                         and max_cap value.
     max_process : Maximum number of processes for parallel execution.
     """
 
@@ -68,11 +77,16 @@ class DistributeConf(BaseConfig):
     direction_subset: int | list[int]
     tld_lookup_path: pathlib.Path
     zone_system: str
+    sector_system: str
+    zone_to_sector_lookup: dict[str, pathlib.Path | list[str]]
+    adj_target_matrices: dict[str, pathlib.Path | list[str]]
     cost_files: dict[str, list[str] | pathlib.Path | str]
     tld_files: dict[str, list[str] | pathlib.Path | str]
     trip_ends: dict[str, pathlib.Path]
     gm_run_name: str
     output_path: pathlib.Path
+    run_options: dict[str, bool]
+    adj_target_options: dict[str, dict[str, bool | int]]
     max_process: int
 
 
@@ -80,9 +94,14 @@ class DistributeConf(BaseConfig):
 def seg_furness(
     current_slice,
     cost_distributions,
+    constraint_area_trans,
+    sector_target_furnessed: pd.DataFrame,
     calib_gm: gravity_model.MultiAreaGravityModelCalibrator,
     out_dir: pathlib.Path,
     tld_lookup: pd.Series,
+    run_gm: bool,
+    run_adjust: bool,
+    adj_target_options: dict[str, tuple[bool, int]],
 ):
     """
     Execute gravity model calibration and/or Furness adjustment for a given slice,
@@ -110,7 +129,17 @@ def seg_furness(
         then organized by purpose subdirectories.
     tld_lookup : pd.Series
         Series mapping internal zone indices to zone names/IDs for matrix indexing.
-
+    run_gm : bool
+        If True, execute gravity model calibration.
+        If False, load existing overall_matrix.csv from output directory.
+    run_adjust : bool
+        If True, execute Furness adjustment algorithm on seed/gravity model matrix.
+    adj_target_options : dict[str, tuple[bool, int]]
+        Dictionary specifying which adjustment targets to apply. Keys correspond to
+        target names (e.g., 'triple_targ', 'o_target', 'd_target', 'sec_target'),
+        values are tuples of (apply: bool, max_cap: value).
+        
+        
     Returns
     -------
     None
@@ -135,14 +164,101 @@ def seg_furness(
     )
 
     band_targets = band_targets.loc[used]
-
-    gravity_model_results, dists = calib_gm.calibrate(  # pylint: disable=unused-variable
-        cost_distributions,
-        csv_logging_path,
-        output_path,
-        gravity_model.GMCalibParams(furness_jac=True, ftol=1e-2, xtol=1e-2),
-        return_distributions=True,
+    ### sectoral constraint ###
+    sec_look = constraint_area_trans.sort_values(by="cumbria_local_id").set_index("cumbria_local_id")[
+        "cumbria_local_normits_composite_id"
+    ]
+    full_ind = (
+        band_lookup.reset_index()
+        .merge(sec_look, left_on="o_zon", right_index=True)
+        .rename(columns={"cumbria_local_normits_composite_id": "o_sec"})
     )
+    full_ind = full_ind.merge(sec_look, left_on="d_zon", right_index=True).rename(
+        columns={"cumbria_local_normits_composite_id": "d_sec"}
+    )
+
+    if run_gm:
+        gravity_model_results, dists = calib_gm.calibrate(  # pylint: disable=unused-variable
+            cost_distributions,
+            csv_logging_path,
+            output_path,
+            gravity_model.GMCalibParams(furness_jac=True, ftol=1e-2, xtol=1e-2),
+            return_distributions=True,
+        )
+    if run_adjust:
+        # check which options were set to true and output into the correction folder
+        # also identify which array indices correspond to which targets in the adjust() outputs
+        choice_key = tuple(option[0] for option in adj_target_options.values())
+        folder_name, factor_names = _ADJ_CHOICE_CONFIG[choice_key]
+        adjustment_path = output_path / folder_name
+        os.makedirs(adjustment_path, exist_ok=True)
+        raw_factors_output_dict = {
+            i: adjustment_path / f"{slice_name}_{name}_adj_raw.csv"
+            for i, name in enumerate(factor_names)
+        }
+        if run_gm:
+            mat = pd.DataFrame(calib_gm.achieved_distribution)
+            mat = mat.set_index(tld_lookup)
+            mat.columns = tld_lookup
+        else:
+            mat = pd.read_csv(os.path.join(output_path, "overall_matrix.csv"), index_col=0)
+            mat.columns = mat.columns.astype(int)
+
+        mat = mat.stack()
+        mat.index.names = ["o_zon", "d_zon"]
+        mat.name = "demand"
+
+        reindexer = full_ind.set_index(["o_zon", "d_zon"])
+        seed_mat = (
+            reindexer.join(mat)
+            .set_index(["area", "band_start", "band_end", "o_sec", "d_sec"], append=True)
+            .squeeze()
+        )
+        triple_targ = band_targets
+        sec_target = sector_target_furnessed.stack()
+        sec_target.index.names = ["o_sec", "d_sec"]
+
+        o_target = pd.Series(calib_gm.row_targets, index=calib_gm.cost_matrix_df.index)
+        o_target.index.name = "o_zon"
+        d_target = pd.Series(calib_gm.col_targets, index=calib_gm.cost_matrix_df.columns)
+        d_target.index.name = "d_zon"
+
+        # pre-furness checks
+        row_seed = mat.groupby("o_zon").sum()
+        col_seed = mat.groupby("d_zon").sum()
+
+        target_map = {
+            "triple_targ": triple_targ,
+            "o_target": o_target,
+            "d_target": d_target,
+            "sec_target": sec_target,
+        }
+        targets = [
+            furness.adj_input(target_map[targ], True, option[1])
+            for targ, option in adj_target_options.items()
+            if option[0]
+        ]
+        final_mat, adj_factors = furness.adjust(seed_mat, targets)
+        final_mat = final_mat.reset_index(
+            level=["o_sec", "d_sec", "band_start", "band_end", "area"], drop=True
+        ).unstack(level="d_zon")
+
+        row_diff = final_mat.sum(axis=1).to_frame()
+        row_diff.columns = ["final_achieved"]
+        row_diff["target"] = o_target
+        row_diff["seed"] = row_seed
+        col_diff = final_mat.sum().to_frame()
+        col_diff.columns = ["final_achieved"]
+        col_diff["target"] = d_target
+        col_diff["seed"] = col_seed
+        te_comp = pd.concat({"rows": row_diff, "cols": col_diff}, axis=1)
+
+        # output files
+        te_comp.to_csv(adjustment_path / f"{slice_name}_te_comp.csv")
+        final_mat.to_csv(adjustment_path / f"{slice_name}_matrix.csv")
+        for i, out_filename in raw_factors_output_dict.items():
+            adj_factors[i].to_csv(out_filename)
+
 
     # # is this on cost_distributions or on self.achieved distribution?
     # results = calib_gm.triple_run(
@@ -168,7 +284,12 @@ def _4d_constraint_gravity_model(
     tlds: dict[str, pathlib.Path],
     tld_zones: pd.Series,
     cost_matrix: MatrixFiles,
+    constraint_area_trans: pd.DataFrame,
+    sector_target_matrix: MatrixFiles,
     out_dir: pathlib.Path,
+    run_gm: bool,
+    run_adjust: bool,
+    adj_target_options: dict[str, tuple[bool, int]],
     max_process: int,
 ):
     """
@@ -204,6 +325,12 @@ def _4d_constraint_gravity_model(
         Output directory path for results.
     run_gm : bool
         Flag to execute gravity model; if False, disables multiprocessing.
+    run_adjust : bool
+        Flag to execute post-gravity model adjustments.
+    adj_target_options : dict[str, tuple[bool, int]]
+        Dictionary specifying which adjustment targets to apply. Keys correspond to
+        target names (e.g., 'triple_targ', 'o_target', 'd_target', 'sec_target'),
+        values are tuples of (apply: bool, max_cap: value).
     max_process : int
         Maximum number of processes for parallel execution.
         Will be set to 0 if run_gm is False (no calibrate) as reading multiple files
@@ -238,6 +365,12 @@ def _4d_constraint_gravity_model(
     - Furness adjustment is applied at sector level before gravity model execution.
     - Multiprocessing count is conditional on run_gm flag.
     """
+    # check if adjust was set to True and at least one of the adjustment targets was set to True, if not raise error
+    if run_adjust and not any(adj_target_options.values()):
+        raise ValueError(
+            "At least one adjustment target must be set to True if run_adjust is True."
+        )
+
     inputs = []
     for current_slice in row_trip_ends.segmentation.iter_slices():
         row = row_trip_ends.get_slice(current_slice)
@@ -255,15 +388,41 @@ def _4d_constraint_gravity_model(
         # change from meters to kms to match tld if needed
         cost_index = cost.data.index
         cost_columns = cost.data.columns
-        cost_infill = pd.DataFrame(utils.infill_cost_matrix(cost.data.to_numpy(), diag_factor=1))
-        cost_infill.index = cost_index
+        cost_infill = pd.DataFrame(utils.infill_cost_matrix(cost.data.to_numpy()))
+        cost_infill.index = cost_index      
         cost_infill.columns = cost_columns
         cost.data = cost_infill # / 1000  # only use this / 1000 if costs are in meters
-  
+
+        sector_target = sector_target_matrix.get_matrix(
+            current_slice.aggregate(sector_target_matrix.segmentation.naming_order)
+        )
+
         tld = pd.read_csv(tlds[current_slice.aggregate(["p", "direction_od"]).generate_name()])
         tld["from"] = tld["trav_dist"].shift().fillna(0)
         tld.loc[tld["from"] > tld["trav_dist"], "from"] = 0
         tld["ave_dist"] = (tld["trav_dist"] + tld["from"]) / 2
+
+        ### sectoral constraint section ###
+        trans = constraint_area_trans.set_index("cumbria_local_id")["cumbria_local_normits_composite_id"].to_dict()
+        col_sector = col.rename(trans).groupby("cumbria_local_id").sum().reset_index()
+        col_sector.columns = ["model_zone_id", "trips"]
+        row_sector = row.rename(trans).groupby("cumbria_local_id").sum().reset_index()
+        row_sector.columns = ["model_zone_id", "trips"]
+        sector_target_furnessed, _, _ = furness.furness_pandas_wrapper(
+            sector_target.data, row_sector, col_sector, tol=0.001
+        )
+        sector_target_furnessed = (
+            sector_target.data * row.sum() / sector_target.data.sum().sum()
+        )
+        LOG.info(
+            "Difference between Trip End productions and Target Sector Matrix productions: %s",
+            row.sum() - sector_target_furnessed.sum(axis=1).sum(),
+        )
+        LOG.info(
+            "Difference between Trip End attractions and Target Sector Matrix attractions: %s",
+            col.sum() - sector_target_furnessed.sum(axis=0).sum(),
+        )
+
 
         LOG.info("Running Gravity Model: %s, for slice %s.", name, current_slice)
 
@@ -293,17 +452,18 @@ def _4d_constraint_gravity_model(
             (
                 current_slice,
                 cost_distributions,
-#                constraint_area_trans,
+                constraint_area_trans,
+                sector_target_furnessed,
                 calib_gm,
                 out_dir,
                 tld_zones["cumbria_local_id"],  # change id
-                # run_gm ?
+                run_gm,
+                run_adjust,
+                adj_target_options,
             )
         )
-#   seg_furness(*inputs[8])
-#   seg_furness(*inputs[10])
-#   seg_furness(*inputs[16])
-    multiprocess(seg_furness, arg_list=inputs, process_count=max_process)
+
+    multiprocess(seg_furness, arg_list=inputs, process_count=0 if not run_gm else max_process)
 
 
 def _use_as_list(input_list: int | list[int]) -> list[int]:
@@ -353,16 +513,29 @@ def main(cfg: DistributeConf):
         direction_od_subset = cfg.direction_subset
         direction_od_list = _use_as_list(direction_od_subset)
 
+        # --- Adjustment target options ---------------------------------------------
+        # YAML stores each target as {apply: bool, max_cap: int}; convert to (bool, int) tuples
+        adj_target_options = {
+            k: (v["apply"], v["max_cap"]) for k, v in cfg.adj_target_options.items()
+        }
+
         # --- Lookups and zoning systems --------------------------------------------
         tld_lookup = pd.read_csv(cfg.tld_lookup_path)
         zoning = cb.ZoningSystem.get_zoning(cfg.zone_system)
+        sector = cb.ZoningSystem.get_zoning(cfg.sector_system)
+
+        z2s_cfg = cfg.zone_to_sector_lookup
+        local_composite_sector = pd.read_csv(z2s_cfg["path"])
+        local_composite_sector.columns = z2s_cfg["columns"]
+        local_composite_sector["cumbria_local_normits_composite_id"] = local_composite_sector[
+            "cumbria_local_normits_composite_id"
+        ].replace(sector.name_to_id)
+
 
         if cfg.internal_only:
             # filter on cumbria_local_id being between 1000000 and 2000000 (2... and 3... are buffer and external zones)
             tld_lookup = tld_lookup[(tld_lookup["cumbria_local_id"] >= 1000000) & (tld_lookup["cumbria_local_id"] < 2000000)]
             zoning = zoning.to_internal()
-
-        # z2s_cfg removed
 
         # --- Split p into HB and NHB -----------------------------------------------
         hb_p_subset = (
@@ -376,7 +549,29 @@ def main(cfg: DistributeConf):
             else (p_subset if p_subset in list(range(11, 19)) else None)
         )
 
-        # adj_target_purpose removed 
+
+        # --- Adjustment target matrix segmentation and MatrixFiles -----------------
+        adj_target_cfg = cfg.adj_target_matrices
+        full_seg_p = cb.Segmentation(
+            cb.SegmentationInput(
+                enum_segments=adj_target_cfg["naming_order"],
+                naming_order=adj_target_cfg["naming_order"],
+                subsets={
+                    "m": _use_as_list(m_subset),
+                    "p": _use_as_list(p_subset),
+                    "tp": _use_as_list(tp_subset),
+                    "direction_od": _use_as_list(direction_od_subset),
+                },
+            )
+        )
+        adj_target_purpose = MatrixFiles(
+            full_seg_p,
+            sector,
+            MatrixType.OD,
+            pathlib.Path(adj_target_cfg["folder_path"]),
+            filename_template=adj_target_cfg["filename_template"],
+        )
+
 
         # --- Cost files ------------------------------------------------------------
         cost_cfg = cfg.cost_files
@@ -517,22 +712,27 @@ def main(cfg: DistributeConf):
         attr = cb.DVector(import_data=attr, segmentation=full_seg_p, zoning_system=zoning)
 
         # --- Run -------------------------------------------------------------------
-#        run_opts = cfg.run_options
+        run_opts = cfg.run_options
         _4d_constraint_gravity_model(
-            prod,
-            attr,
-            cfg.gm_run_name,
-            tlds,
-            tld_lookup,
-            costs,
-            pathlib.Path(cfg.output_path),
-            cfg.max_process,
+            row_trip_ends=prod,
+            col_trip_ends=attr,
+            name=cfg.gm_run_name,
+            tlds=tlds,
+            tld_zones=tld_lookup,
+            cost_matrix=costs,
+            constraint_area_trans=local_composite_sector,
+            sector_target_matrix=adj_target_purpose,
+            out_dir=pathlib.Path(cfg.output_path),
+            run_gm=run_opts["run_gm"],
+            run_adjust=run_opts["run_adjust"],
+            adj_target_options=adj_target_options,
+            max_process=cfg.max_process,
         )
 
 if __name__ == "__main__":
 
     distribute_config = DistributeConf.load_yaml(
-        pathlib.Path(__file__).parent / "distribute_config_car.yml"
+        pathlib.Path(__file__).parent / "distribute_config_car_with_sectoral_constraint.yml"
     )
 
     main(distribute_config)
