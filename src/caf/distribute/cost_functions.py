@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Collection of cost functions to be used with distribution models."""
+
 from __future__ import annotations
 
 # Built-Ins
@@ -360,7 +361,7 @@ def gaussian(
 
     if sigma == 0:
         raise ValueError("sigma must be non-zero for Gaussian decay.")
-    
+
     # cost^power but safe for zeros
     cost_power = np.power(
         base_cost,

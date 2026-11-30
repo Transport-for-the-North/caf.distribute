@@ -53,7 +53,7 @@ class DistributeConf(BaseConfig):
     sector_system : Name of the sector system used for related zone system.
     zone_to_sector_lookup : Dictionary containing the file path and column mapping for
                             the zone to sector lookup CSV.
-    adj_target_matrices : Dictionary containing configuration for sector target matrices, 
+    adj_target_matrices : Dictionary containing configuration for sector target matrices,
                           including naming order, folder path, and filename template.
     cost_files : Dictionary containing configuration for cost matrix files, including
                 naming order, folder path, and filename template.
@@ -138,8 +138,8 @@ def seg_furness(
         Dictionary specifying which adjustment targets to apply. Keys correspond to
         target names (e.g., 'triple_targ', 'o_target', 'd_target', 'sec_target'),
         values are tuples of (apply: bool, max_cap: value).
-        
-        
+
+
     Returns
     -------
     None
@@ -165,9 +165,9 @@ def seg_furness(
 
     band_targets = band_targets.loc[used]
     ### sectoral constraint ###
-    sec_look = constraint_area_trans.sort_values(by="cumbria_local_id").set_index("cumbria_local_id")[
-        "cumbria_local_normits_composite_id"
-    ]
+    sec_look = constraint_area_trans.sort_values(by="cumbria_local_id").set_index(
+        "cumbria_local_id"
+    )["cumbria_local_normits_composite_id"]
     full_ind = (
         band_lookup.reset_index()
         .merge(sec_look, left_on="o_zon", right_index=True)
@@ -258,7 +258,6 @@ def seg_furness(
         final_mat.to_csv(adjustment_path / f"{slice_name}_matrix.csv")
         for i, out_filename in raw_factors_output_dict.items():
             adj_factors[i].to_csv(out_filename)
-
 
     # # is this on cost_distributions or on self.achieved distribution?
     # results = calib_gm.triple_run(
@@ -378,7 +377,7 @@ def _4d_constraint_gravity_model(
         LOG.info(
             "Difference between the input trip end productions and attractions: %s, as a percentage of the input productions: %s%%",
             row.sum() - col.sum(),
-            (row.sum() - col.sum()) / row.sum() * 100
+            (row.sum() - col.sum()) / row.sum() * 100,
         )
         cost = cost_matrix.get_matrix(
             current_slice.aggregate(cost_matrix.segmentation.naming_order)
@@ -389,9 +388,9 @@ def _4d_constraint_gravity_model(
         cost_index = cost.data.index
         cost_columns = cost.data.columns
         cost_infill = pd.DataFrame(utils.infill_cost_matrix(cost.data.to_numpy()))
-        cost_infill.index = cost_index      
+        cost_infill.index = cost_index
         cost_infill.columns = cost_columns
-        cost.data = cost_infill # / 1000  # only use this / 1000 if costs are in meters
+        cost.data = cost_infill  # / 1000  # only use this / 1000 if costs are in meters
 
         sector_target = sector_target_matrix.get_matrix(
             current_slice.aggregate(sector_target_matrix.segmentation.naming_order)
@@ -403,7 +402,9 @@ def _4d_constraint_gravity_model(
         tld["ave_dist"] = (tld["trav_dist"] + tld["from"]) / 2
 
         ### sectoral constraint section ###
-        trans = constraint_area_trans.set_index("cumbria_local_id")["cumbria_local_normits_composite_id"].to_dict()
+        trans = constraint_area_trans.set_index("cumbria_local_id")[
+            "cumbria_local_normits_composite_id"
+        ].to_dict()
         col_sector = col.rename(trans).groupby("cumbria_local_id").sum().reset_index()
         col_sector.columns = ["model_zone_id", "trips"]
         row_sector = row.rename(trans).groupby("cumbria_local_id").sum().reset_index()
@@ -423,7 +424,6 @@ def _4d_constraint_gravity_model(
             col.sum() - sector_target_furnessed.sum(axis=0).sum(),
         )
 
-
         LOG.info("Running Gravity Model: %s, for slice %s.", name, current_slice)
 
         cost_function = cost_functions.BuiltInCostFunction.LOG_NORMAL.get_cost_function()
@@ -431,7 +431,9 @@ def _4d_constraint_gravity_model(
         cost_distributions = gravity_model.MultiCostDistribution.from_pandas(
             tld=tld,
             cat_zone_correspondence=tld_zones,
-            func_params={i: cost_function.default_params for i in tld_zones["tld_area"].unique()},
+            func_params={
+                i: cost_function.default_params for i in tld_zones["tld_area"].unique()
+            },
             tld_cat_col=";index",
             tld_min_col="from",
             tld_max_col="trav_dist",
@@ -531,10 +533,12 @@ def main(cfg: DistributeConf):
             "cumbria_local_normits_composite_id"
         ].replace(sector.name_to_id)
 
-
         if cfg.internal_only:
             # filter on cumbria_local_id being between 1000000 and 2000000 (2... and 3... are buffer and external zones)
-            tld_lookup = tld_lookup[(tld_lookup["cumbria_local_id"] >= 1000000) & (tld_lookup["cumbria_local_id"] < 2000000)]
+            tld_lookup = tld_lookup[
+                (tld_lookup["cumbria_local_id"] >= 1000000)
+                & (tld_lookup["cumbria_local_id"] < 2000000)
+            ]
             zoning = zoning.to_internal()
 
         # --- Split p into HB and NHB -----------------------------------------------
@@ -548,7 +552,6 @@ def main(cfg: DistributeConf):
             if isinstance(p_subset, list)
             else (p_subset if p_subset in list(range(11, 19)) else None)
         )
-
 
         # --- Adjustment target matrix segmentation and MatrixFiles -----------------
         adj_target_cfg = cfg.adj_target_matrices
@@ -572,7 +575,6 @@ def main(cfg: DistributeConf):
             filename_template=adj_target_cfg["filename_template"],
         )
 
-
         # --- Cost files ------------------------------------------------------------
         cost_cfg = cfg.cost_files
         cost_seg = cb.Segmentation(
@@ -588,7 +590,7 @@ def main(cfg: DistributeConf):
             MatrixType.OD,
             pathlib.Path(cost_cfg["folder_path"]),
             filename_template=cost_cfg["filename_template"],
-       )
+        )
 
         # --- TLD files -------------------------------------------------------------
         tld_cfg = cfg.tld_files
@@ -618,21 +620,29 @@ def main(cfg: DistributeConf):
             attr_nhb = cb.DVector.load(te_cfg["attr_nhb"])
             if cfg.internal_only:
                 # Filter on internal zones, and keep only one zoning system in order to balance trip ends
-                prod_nhb = cb.DVector(segmentation=prod_nhb.segmentation, import_data=prod_nhb.data, zoning_system=zoning)
+                prod_nhb = cb.DVector(
+                    segmentation=prod_nhb.segmentation,
+                    import_data=prod_nhb.data,
+                    zoning_system=zoning,
+                )
                 prod_nhb = prod_nhb.to_internal(zone_name=zoning.name)
-                attr_nhb = cb.DVector(segmentation=attr_nhb.segmentation, import_data=attr_nhb.data, zoning_system=zoning)
-                attr_nhb = attr_nhb.to_internal(zone_name=zoning.name).balance_by_segments(prod_nhb)
+                attr_nhb = cb.DVector(
+                    segmentation=attr_nhb.segmentation,
+                    import_data=attr_nhb.data,
+                    zoning_system=zoning,
+                )
+                attr_nhb = attr_nhb.to_internal(zone_name=zoning.name).balance_by_segments(
+                    prod_nhb
+                )
             prod_nhb = (
-                prod_nhb
-                .aggregate(["p", "m", "tp"])
+                prod_nhb.aggregate(["p", "m", "tp"])
                 .filter_segment_value("p", nhb_p_subset, keep_filtered=True)
                 .filter_segment_value("m", m_subset, keep_filtered=True)
                 .filter_segment_value("tp", tp_subset, keep_filtered=True)
                 .aggregate_comp_zones(zoning)
             )
             attr_nhb = (
-                attr_nhb
-                .aggregate(["p", "m", "tp"])
+                attr_nhb.aggregate(["p", "m", "tp"])
                 .filter_segment_value("p", nhb_p_subset, keep_filtered=True)
                 .filter_segment_value("m", m_subset, keep_filtered=True)
                 .filter_segment_value("tp", tp_subset, keep_filtered=True)
@@ -644,21 +654,29 @@ def main(cfg: DistributeConf):
             hb_attr_fr = cb.DVector.load(te_cfg["hb_attr_fr"])
             if cfg.internal_only:
                 # Filter on internal zones, and keep only one zoning system in order to balance trip ends
-                hb_prod_fr = cb.DVector(segmentation=hb_prod_fr.segmentation, import_data=hb_prod_fr.data, zoning_system=zoning)
+                hb_prod_fr = cb.DVector(
+                    segmentation=hb_prod_fr.segmentation,
+                    import_data=hb_prod_fr.data,
+                    zoning_system=zoning,
+                )
                 hb_prod_fr = hb_prod_fr.to_internal(zone_name=zoning.name)
-                hb_attr_fr = cb.DVector(segmentation=hb_attr_fr.segmentation, import_data=hb_attr_fr.data, zoning_system=zoning)
-                hb_attr_fr = hb_attr_fr.to_internal(zone_name=zoning.name).balance_by_segments(hb_prod_fr)
+                hb_attr_fr = cb.DVector(
+                    segmentation=hb_attr_fr.segmentation,
+                    import_data=hb_attr_fr.data,
+                    zoning_system=zoning,
+                )
+                hb_attr_fr = hb_attr_fr.to_internal(zone_name=zoning.name).balance_by_segments(
+                    hb_prod_fr
+                )
             hb_prod_fr = (
-                hb_prod_fr
-                .aggregate(["p", "m", "tp"])
+                hb_prod_fr.aggregate(["p", "m", "tp"])
                 .filter_segment_value("p", hb_p_subset, keep_filtered=True)
                 .filter_segment_value("m", m_subset, keep_filtered=True)
                 .filter_segment_value("tp", tp_subset, keep_filtered=True)
                 .aggregate_comp_zones(zoning)
             )
             hb_attr_fr = (
-                hb_attr_fr
-                .aggregate(["p", "m", "tp"])
+                hb_attr_fr.aggregate(["p", "m", "tp"])
                 .filter_segment_value("p", hb_p_subset, keep_filtered=True)
                 .filter_segment_value("m", m_subset, keep_filtered=True)
                 .filter_segment_value("tp", tp_subset, keep_filtered=True)
@@ -670,21 +688,29 @@ def main(cfg: DistributeConf):
             hb_attr_to = cb.DVector.load(te_cfg["hb_attr_to"])
             if cfg.internal_only:
                 # Filter on internal zones, and keep only one zoning system in order to balance trip ends
-                hb_prod_to = cb.DVector(segmentation=hb_prod_to.segmentation, import_data=hb_prod_to.data, zoning_system=zoning)
+                hb_prod_to = cb.DVector(
+                    segmentation=hb_prod_to.segmentation,
+                    import_data=hb_prod_to.data,
+                    zoning_system=zoning,
+                )
                 hb_prod_to = hb_prod_to.to_internal(zone_name=zoning.name)
-                hb_attr_to = cb.DVector(segmentation=hb_attr_to.segmentation, import_data=hb_attr_to.data, zoning_system=zoning)
-                hb_attr_to = hb_attr_to.to_internal(zone_name=zoning.name).balance_by_segments(hb_prod_to)
+                hb_attr_to = cb.DVector(
+                    segmentation=hb_attr_to.segmentation,
+                    import_data=hb_attr_to.data,
+                    zoning_system=zoning,
+                )
+                hb_attr_to = hb_attr_to.to_internal(zone_name=zoning.name).balance_by_segments(
+                    hb_prod_to
+                )
             hb_prod_to = (
-                hb_prod_to
-                .aggregate(["p", "m", "tp"])
+                hb_prod_to.aggregate(["p", "m", "tp"])
                 .filter_segment_value("p", hb_p_subset, keep_filtered=True)
                 .filter_segment_value("m", m_subset, keep_filtered=True)
                 .filter_segment_value("tp", tp_subset, keep_filtered=True)
                 .aggregate_comp_zones(zoning)
             )
             hb_attr_to = (
-                hb_attr_to
-                .aggregate(["p", "m", "tp"])
+                hb_attr_to.aggregate(["p", "m", "tp"])
                 .filter_segment_value("p", hb_p_subset, keep_filtered=True)
                 .filter_segment_value("m", m_subset, keep_filtered=True)
                 .filter_segment_value("tp", tp_subset, keep_filtered=True)
@@ -694,17 +720,22 @@ def main(cfg: DistributeConf):
 
         prod = pd.concat({k: v[0].data for k, v in dvec_map.items()})
         attr = pd.concat({k: v[1].data for k, v in dvec_map.items()})
-        prod.index.names = ["direction_od", "p", "m", "tp"]  # enum segments + naming order. Subsets is m-1, no p, tp, 1,2,3,4
+        prod.index.names = [
+            "direction_od",
+            "p",
+            "m",
+            "tp",
+        ]  # enum segments + naming order. Subsets is m-1, no p, tp, 1,2,3,4
         full_seg_p = cb.Segmentation(
             cb.SegmentationInput(
                 enum_segments=prod.index.names,
-                naming_order = prod.index.names,
+                naming_order=prod.index.names,
                 subsets={
                     "m": _use_as_list(m_subset),
                     "p": _use_as_list(p_subset),
                     "tp": _use_as_list(tp_subset),
                     "direction_od": _use_as_list(direction_od_subset),
-                }
+                },
             )
         )
         prod = cb.DVector(import_data=prod, segmentation=full_seg_p, zoning_system=zoning)
@@ -728,6 +759,7 @@ def main(cfg: DistributeConf):
             adj_target_options=adj_target_options,
             max_process=cfg.max_process,
         )
+
 
 if __name__ == "__main__":
 

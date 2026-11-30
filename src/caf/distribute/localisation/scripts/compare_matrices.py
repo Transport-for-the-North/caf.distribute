@@ -36,22 +36,31 @@ normits.rename(columns={"origin": "normits_id"}, inplace=True)
 normits.set_index("normits_id", inplace=True)
 
 # lookups
-lookup_local_composite = pd.read_csv(Path(lookup_path) / "cumbria_local_to_composite_lookup.csv")
+lookup_local_composite = pd.read_csv(
+    Path(lookup_path) / "cumbria_local_to_composite_lookup.csv"
+)
 lookup_normits_composite = pd.read_csv(Path(lookup_path) / "normits_to_composite_lookup.csv")
 
 # spatial analysis
-local_gdf = gpd.read_file(r"D:\normits\data\zones\cumbria_localisation_zones\zoning_cumbria_local_OA.shp")
-normits_gdf = gpd.read_file(r"Y:\Data Strategy\GIS Shapefiles\NorMITs 2024 zone system\NorMITs zone\v3.3\NorMITs_zoning_v3.3.shp")
-composite_gdf = gpd.read_file(r"D:\normits\data\zones\cumbria_local_normits_composite\cumbria_local_normits_composite.shp")
+local_gdf = gpd.read_file(
+    r"D:\normits\data\zones\cumbria_localisation_zones\zoning_cumbria_local_OA.shp"
+)
+normits_gdf = gpd.read_file(
+    r"Y:\Data Strategy\GIS Shapefiles\NorMITs 2024 zone system\NorMITs zone\v3.3\NorMITs_zoning_v3.3.shp"
+)
+composite_gdf = gpd.read_file(
+    r"D:\normits\data\zones\cumbria_local_normits_composite\cumbria_local_normits_composite.shp"
+)
 
 
 #### Functions ####
 def aggregate_matrix(
-        matrix: pd.DataFrame,
-        lookup: pd.DataFrame,
-        input_name: str,
-        aggregation: str,
-        translation_type: Literal["extensive", "intensive"]):
+    matrix: pd.DataFrame,
+    lookup: pd.DataFrame,
+    input_name: str,
+    aggregation: str,
+    translation_type: Literal["extensive", "intensive"],
+):
     """Aggregate a matrix based on a lookup table and translation factors.
 
     You need to type of quantity that is being translated for the aggregation, either "extensive" or "intensive".
@@ -87,13 +96,12 @@ def aggregate_matrix(
         vector=lookup,
         from_col_name=f"{input_name}_id",
         to_col_name=f"{aggregation}_id",
-        factors_col_name=factors_col_name
+        factors_col_name=factors_col_name,
     )
 
     agg_matrix = ctk.translation.pandas_matrix_zone_translation(
-                matrix=matrix,
-                zone_correspondence=zone_correspondence
-                )
+        matrix=matrix, zone_correspondence=zone_correspondence
+    )
     return agg_matrix
 
 
@@ -110,14 +118,14 @@ local_comp = aggregate_matrix(
     lookup=lookup_local_composite,
     input_name="cumbria_local",
     aggregation="cumbria_local_normits_composite",
-    translation_type="extensive"
+    translation_type="extensive",
 )
 normits_comp = aggregate_matrix(
     matrix=normits,
     lookup=lookup_normits_composite,
     input_name="normits",
     aggregation="cumbria_local_normits_composite",
-    translation_type="extensive"
+    translation_type="extensive",
 )
 
 
@@ -126,9 +134,15 @@ normits_comp = aggregate_matrix(
 ## Composite zoning ##
 ## INTERNAL ONLY ##
 # internal ids composite
-comp_internal_ids = lookup_local_composite[lookup_local_composite.cumbria_local_id < 2000000].cumbria_local_normits_composite_id
-local_comp_int = local_comp.loc[local_comp.index.isin(comp_internal_ids), local_comp.columns.isin(comp_internal_ids)]
-normits_comp_int = normits_comp.loc[normits_comp.index.isin(comp_internal_ids), normits_comp.columns.isin(comp_internal_ids)]
+comp_internal_ids = lookup_local_composite[
+    lookup_local_composite.cumbria_local_id < 2000000
+].cumbria_local_normits_composite_id
+local_comp_int = local_comp.loc[
+    local_comp.index.isin(comp_internal_ids), local_comp.columns.isin(comp_internal_ids)
+]
+normits_comp_int = normits_comp.loc[
+    normits_comp.index.isin(comp_internal_ids), normits_comp.columns.isin(comp_internal_ids)
+]
 
 output_folder = Path(output_path) / slice_local / "internal"
 if not output_folder.exists():
@@ -136,6 +150,7 @@ if not output_folder.exists():
 
 local_comp_int.to_csv(output_folder / "local_composite_internal.csv")
 normits_comp_int.to_csv(output_folder / "normits_composite_internal.csv")
+
 
 def log(title, obj=None, file=output_folder / "results.txt"):
     with open(file, "a", encoding="utf-8") as f:
@@ -151,9 +166,11 @@ def log(title, obj=None, file=output_folder / "results.txt"):
 
         f.write("\n\n")
 
+
 def log_line(text, file=output_folder / "results.txt"):
     with open(file, "a", encoding="utf-8") as f:
         f.write(text + "\n")
+
 
 log_line("Comparing internal composite matrices for slice " + slice_local)
 
@@ -165,53 +182,45 @@ difference.index.name = "origin"
 difference.columns.name = "destination"
 diff_long = difference.stack().rename("diff")
 abs_diff = diff_long.abs()
-log("Absolute difference matrix statistics: ", abs_diff.describe(percentiles=[0.9, 0.95, 0.99, 0.999]))
+log(
+    "Absolute difference matrix statistics: ",
+    abs_diff.describe(percentiles=[0.9, 0.95, 0.99, 0.999]),
+)
 
 for threshold in [50, 100, 200, 300]:
     n = (abs_diff > threshold).sum()
     pct = n / len(abs_diff) * 100
 
-    log_line(
-        f">{threshold:3d} trips : {n:6,d} pairs "
-        f"({pct:.3f}%)"
-    )
+    log_line(f">{threshold:3d} trips : {n:6,d} pairs " f"({pct:.3f}%)")
 
 # check OD pairs with largest differences
-largest = (
-    difference.stack()
-    .rename("diff")
-    .abs()
-    .sort_values(ascending=False)
-    .head(1000)
-)
+largest = difference.stack().rename("diff").abs().sort_values(ascending=False).head(1000)
 log("Largest OD pairs differences", largest.head(20))
 
 
 # check if some zones are causing most issues
 diff_long = diff_long.reset_index()
 diff_long["abs_diff"] = diff_long["diff"].abs()
-(
-    diff_long.groupby("origin")["abs_diff"]
-    .mean()
-    .sort_values(ascending=False)
-    .head(20)
+(diff_long.groupby("origin")["abs_diff"].mean().sort_values(ascending=False).head(20))
+log(
+    "Top 20 origins causing largest differences",
+    diff_long.groupby("origin")["abs_diff"].mean().sort_values(ascending=False).head(20),
 )
-log("Top 20 origins causing largest differences", diff_long.groupby("origin")["abs_diff"].mean().sort_values(ascending=False).head(20))
-(
-    diff_long.groupby("destination")["abs_diff"]
-    .mean()
-    .sort_values(ascending=False)
-    .head(20)
+(diff_long.groupby("destination")["abs_diff"].mean().sort_values(ascending=False).head(20))
+log(
+    "Top 20 destinations causing largest differences",
+    diff_long.groupby("destination")["abs_diff"].mean().sort_values(ascending=False).head(20),
 )
-log("Top 20 destinations causing largest differences", diff_long.groupby("destination")["abs_diff"].mean().sort_values(ascending=False).head(20))
 
 diag = np.diag(difference)
-log("Diagonal (intrazonal) absolute differences statistics", pd.Series(np.abs(diag)).describe())
+log(
+    "Diagonal (intrazonal) absolute differences statistics", pd.Series(np.abs(diag)).describe()
+)
 
 # RMSE
 diff_long = difference.stack()
 mae = diff_long.abs().mean()
-rmse = np.sqrt((diff_long ** 2).mean())
+rmse = np.sqrt((diff_long**2).mean())
 log_line(f"MAE  = {mae:.2f} trips")
 log_line(f"RMSE = {rmse:.2f} trips")
 

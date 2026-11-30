@@ -83,18 +83,18 @@ class GravityModelResults:
 
         if len(errors) > 0:
             warnings.warn(
-            "To plot distributions, the target and achieved distributions"
-            " must have the same binning. The distributions have different "
-            + " and ".join(errors),
-            RuntimeWarning,
-            stacklevel=2,
-        )
-            
-#            raise ValueError(
-#                "To plot distributions, the target and achieved distributions"
-#                " must have the same binning. The distributions have different "
-#                + " and ".join(errors)
-#            )
+                "To plot distributions, the target and achieved distributions"
+                " must have the same binning. The distributions have different "
+                + " and ".join(errors),
+                RuntimeWarning,
+                stacklevel=2,
+            )
+
+        #            raise ValueError(
+        #                "To plot distributions, the target and achieved distributions"
+        #                " must have the same binning. The distributions have different "
+        #                + " and ".join(errors)
+        #            )
 
         max_bin_edge = self.cost_distribution.max_vals
         min_bin_edge = self.cost_distribution.min_vals
