@@ -36,15 +36,15 @@ class BuiltInCostFunction(enum.Enum):
         if self == BuiltInCostFunction.TANNER:
             return CostFunction(
                 name=self.name,
-                params={"alpha": (-1, 1), "beta": (-1, 1)},
-                default_params={"alpha": 0.1, "beta": -0.1},
+                params={"alpha": (-1.5, 0.5), "beta": (-2, -0.05)},
+                default_params={"alpha": -0.3, "beta": -0.7},
                 function=tanner,
             )
 
         if self == BuiltInCostFunction.LOG_NORMAL:
             return CostFunction(
                 name=self.name,
-                params={"sigma": (0, 5), "mu": (0, 10)},
+                params={"sigma": (0, 3), "mu": (0, 3)},
                 default_params={"sigma": 1, "mu": 2},
                 function=log_normal,
             )
@@ -52,8 +52,8 @@ class BuiltInCostFunction(enum.Enum):
         if self == BuiltInCostFunction.GAUSSIAN:
             return CostFunction(
                 name=self.name,
-                params={"sigma": (0, 4), "power": (1, 4)},
-                default_params={"sigma": 0.5, "power": 2},
+                params={"sigma": (0, 2), "power": (1, 6)},
+                default_params={"sigma": 0.02, "power": 4},
                 function=gaussian,
             )
 
