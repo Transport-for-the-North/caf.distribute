@@ -1088,6 +1088,7 @@ class MultiAreaGravityModelCalibrator(core.GravityModelBase):
     def triple_run(self,
                    distributions: MultiCostDistribution,
                    running_log_path: Path,
+                   output_path: Path,
                    furness_tol: float = 1e-6,
                    xamax: int = 2):
         """
@@ -1102,6 +1103,9 @@ class MultiAreaGravityModelCalibrator(core.GravityModelBase):
             Choose whether to run a triply constrained furness after running
             gravity_function. This must be done on
         """
+        output_path = os.path.join(output_path, "triple_run")
+        self._validate_output_path(output_path)
+
         params_len = len(distributions[0].function_params)
         cost_args = []
         for dist in distributions:
@@ -1123,14 +1127,17 @@ class MultiAreaGravityModelCalibrator(core.GravityModelBase):
             # Limit how much the achieved distribution can be adjusted to xamax
             achieved = self.achieved_cost_dist[i].df.copy()
             target = dist.cost_distribution.df.copy().reset_index()
+            # normalise the trips column
             achieved["normalised"] = (
-                achieved[self.achieved_cost_dist[dist.name].trips_col]
-                / achieved[self.achieved_cost_dist[dist.name].trips_col].sum()
+                achieved[self.achieved_cost_dist[i]._CostDistribution__trips_col]  # changed dist.name to i, and .trips_col
+                / achieved[self.achieved_cost_dist[i]._CostDistribution__trips_col].sum()
             )
             target["normalised"] = (
-                target[dist.cost_distribution.trips_col]
-                / target[dist.cost_distribution.trips_col].sum()
+                target[dist.cost_distribution._CostDistribution__trips_col]
+                / target[dist.cost_distribution._CostDistribution__trips_col].sum()
             )
+            # cap the normalised trips column by replacing with achieved * xamax (2)
+            # replace wehre target is (much) larger or smaller than achieved
             target.loc[target["normalised"] > achieved["normalised"] * xamax, "normalised"] = (
                 achieved.loc[
                     target["normalised"] > achieved["normalised"] * xamax, "normalised"
@@ -1149,8 +1156,8 @@ class MultiAreaGravityModelCalibrator(core.GravityModelBase):
                 self.cost_matrix[dist.zones.index],
                 target[
                     [
-                        dist.cost_distribution.min_col,
-                        dist.cost_distribution.max_col,
+                        dist.cost_distribution._CostDistribution__min_col,
+                        dist.cost_distribution._CostDistribution__max_col,
                         "normalised",
                     ]
                 ],
@@ -1171,32 +1178,38 @@ class MultiAreaGravityModelCalibrator(core.GravityModelBase):
         )
 
         assert self.achieved_cost_dist is not None
-        for i, dist in enumerate(self.dists):
+        # What is self.dists meant to be? -> changed to distributions
+        for i, dist in enumerate(distributions):
             (
                 single_cost_distribution,
                 _,
                 single_convergence,
             ) = core.cost_distribution_stats(
-                achieved_trip_distribution=new_mat[dist.zones],
+                achieved_trip_distribution=new_mat[dist.zones.index],
                 cost_matrix=self.cost_matrix[dist.zones.index],
                 target_cost_distribution=dist.cost_distribution,
             )
 
-            self.achieved_distribution[dist.zones] = new_mat[dist.zones]
+            self.achieved_distribution[dist.zones.index] = new_mat[dist.zones.index]
 
             gresult = GravityModelResults(
                 cost_distribution=single_cost_distribution,
                 cost_convergence=single_convergence,
-                value_distribution=new_mat[dist.zones],
+                value_distribution=new_mat[dist.zones.index],
                 target_cost_distribution=dist.cost_distribution,
                 cost_function=self.cost_function,
                 cost_params=self._cost_params_to_kwargs(
                     cost_args[i * params_len : i * params_len + params_len]
                 ),
             )
-            gresult.save(self.out_path / dist.name)
+            # save results, assumes output paths for dist.name have already been created in calibration
+            save_path = os.path.join(output_path, dist.name, )
+            os.makedirs(save_path)
+            gresult.save_gm_results(save_path)
 
             results[dist.name] = gresult
+
+            print("done, check results.summary")
 
         return results
 
