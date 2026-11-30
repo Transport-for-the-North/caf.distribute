@@ -126,7 +126,9 @@ class PropsInput:
     prop_vals: np.ndarray
 
 
-def cost_to_prop(costs: np.ndarray, bands: pd.DataFrame, val_col: str, return_bands: bool = False):
+def cost_to_prop(
+    costs: np.ndarray, bands: pd.DataFrame, val_col: str, return_bands: bool = False
+):
     """
     Convert a cost matrix and cost bands into proportions expected.
     Parameters
@@ -152,11 +154,11 @@ def cost_to_prop(costs: np.ndarray, bands: pd.DataFrame, val_col: str, return_ba
         if return_bands:
             band_starts[band_mask] = band_start
             band_ends[band_mask] = band_end
-        else: 
+        else:
             band_indices[band_mask] = prop
     if return_bands:
-        band_starts[band_ends==0] = bands['min'].max()
-        band_ends[band_ends==0] = bands['max'].max()
+        band_starts[band_ends == 0] = bands["min"].max()
+        band_ends[band_ends == 0] = bands["max"].max()
         return band_starts, band_ends
     band_indices[band_indices == 0] = bands[val_col].min() * 0.5
     return band_indices, bands[val_col].values
@@ -311,8 +313,9 @@ def doubly_constrained_furness(
 def dist_match(props: dict[int, PropsInput], mat: np.ndarray, return_checkers=False):
     checkers = {}
     inner_mat = deepcopy(mat)
-    for area, distro in props.items():
-        to_alter = inner_mat[distro.zones]
+    props_dict = dict(enumerate(props))
+    for area, distro in props_dict.items():
+        to_alter = inner_mat[distro.zones.index]
         checker = {}
         for i in distro.prop_vals:
             tot_demand = to_alter[distro.props == i].sum()
@@ -328,7 +331,7 @@ def dist_match(props: dict[int, PropsInput], mat: np.ndarray, return_checkers=Fa
 
         for i in checker_df.index:
             to_alter[distro.props == i] *= checker_df.loc[i, "adj"]
-        inner_mat[distro.zones] = to_alter
+        inner_mat[distro.zones.index] = to_alter
         checkers[area] = checker_df
     if return_checkers:
         return pd.concat(checkers), inner_mat
@@ -389,7 +392,7 @@ def triply_constrained_furness(
         # first adjust to match cost bands; this is the 'third' constraint but
         # is done first as the other two need to be matched more closely
         if (checker_df["adj"] - 1).abs().max() > 5e-1:
-            dist_match(props, furnessed_mat)
+            furnessed_mat = dist_match(props, furnessed_mat)
             # pylint:enable=unsupported-assignment-operation, unsubscriptable-object
         # Adjust rows
         row_ach = np.sum(furnessed_mat, axis=1)
@@ -747,14 +750,15 @@ def numpy_ndim_furness(
     )
     return mat, rmse, iter_num
 
+
 @dataclass
 class adj_input:
     target: pd.Series
     include_rmse: bool
     factor_cap: int
 
-def adjust(mat: pd.Series,
-            targets: list[adj_input]):
+
+def adjust(mat: pd.Series, targets: list[adj_input]):
     inner_mat = mat.copy()
     factors = []
     for ite in targets:
@@ -765,7 +769,7 @@ def adjust(mat: pd.Series,
         adj = (targ / check_mat).fillna(1)
         factors.append(adj.copy())
         adj[adj > factor_cap] = factor_cap
-        adj[adj < factor_cap ** -1] = factor_cap ** -1
+        adj[adj < factor_cap**-1] = factor_cap**-1
         inner_mat = inner_mat * adj
     return inner_mat, factors
 
@@ -843,6 +847,7 @@ class SegInput:
     """
     props: Instance of PropsInput used for the tld aspect of segmentation_furness
     """
+
     props: PropsInput
     col_targets: np.ndarray
     row_targets: np.ndarray
@@ -866,18 +871,18 @@ def segmentation_furness(
     triple_inputs: dict[int, SegInput],
     sum_mat: np.ndarray,
     mat_size: tuple[int, int],
-    seed_mat: xr.DataArray=None,
+    seed_mat: xr.DataArray = None,
     max_iters: int = 5000,
     outer_max_iters: int = 500,
     tol: float = 1e-5,
 ):
     """
-    Furness to a set of tlds, trip ends at some level of segmentation, and a full 
+    Furness to a set of tlds, trip ends at some level of segmentation, and a full
     matrix at an aggregate level.
-    
-    The furness initially attempts to match to distributions, trip ends and matrix. If 
-    that process stops improving before convergence is met, it will fall back to only 
-    furnessing to matrix and trip ends. In practice this process rarely gets to the 
+
+    The furness initially attempts to match to distributions, trip ends and matrix. If
+    that process stops improving before convergence is met, it will fall back to only
+    furnessing to matrix and trip ends. In practice this process rarely gets to the
     default level of convergence.
     Args:
         triple_inputs: dict[int, SegInput]
@@ -886,7 +891,7 @@ def segmentation_furness(
             The aggregate level matrix used as a target
         mat_size: tuple[int, int]
             The shape of the matrices.
-        max_iters: int=5000: 
+        max_iters: int=5000:
             The max number of iterations when resorting to the simpler furness
         outer_max_iters: int=500
             The max number of iterations at full detail
@@ -921,7 +926,7 @@ def segmentation_furness(
             },
         )
     else:
-        results=seed_mat
+        results = seed_mat
     prev_rmse = np.inf
     iter_num = 1
     while True:
@@ -938,7 +943,7 @@ def segmentation_furness(
                 f"{iter_num} iterations, with an rmse of {rmse}."
             )
             break
-        # This break condition needs deciding better. Some do seem to improve very slowly for 
+        # This break condition needs deciding better. Some do seem to improve very slowly for
         # a very long time.
         if prev_rmse - rmse < rmse / 100:
             LOG.warning(
@@ -946,7 +951,7 @@ def segmentation_furness(
                 f"improving after {iter_num} iterations, with an rmse of {rmse}. Furnessing to "
                 f"just trip ends and matrix sum to reach convergence."
             )
-            for i in range(1,max_iters):
+            for i in range(1, max_iters):
                 results, rmse = seg_inner(targets, results)
                 if rmse < tol:
                     LOG.info(
@@ -989,7 +994,7 @@ def segmentation_furness(
     for seg, val in triple_inputs.items():
         checks, alt_mat = dist_match(val.props, results.sel(seg=seg).values, True)
         checkers[seg] = checks
-    max_diff = np.abs(results.sum(dim='seg').to_numpy() - sum_mat).max()
+    max_diff = np.abs(results.sum(dim="seg").to_numpy() - sum_mat).max()
     LOG.info(f"Max difference between achieved dist and sum mat is {max_diff}")
     return (
         results.to_series().unstack(level="d"),
