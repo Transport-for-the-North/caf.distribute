@@ -311,8 +311,9 @@ def doubly_constrained_furness(
 def dist_match(props: dict[int, PropsInput], mat: np.ndarray, return_checkers=False):
     checkers = {}
     inner_mat = deepcopy(mat)
-    for area, distro in props.items():
-        to_alter = inner_mat[distro.zones]
+    props_dict = dict(enumerate(props))
+    for area, distro in props_dict.items():
+        to_alter = inner_mat[distro.zones.index]
         checker = {}
         for i in distro.prop_vals:
             tot_demand = to_alter[distro.props == i].sum()
@@ -328,7 +329,7 @@ def dist_match(props: dict[int, PropsInput], mat: np.ndarray, return_checkers=Fa
 
         for i in checker_df.index:
             to_alter[distro.props == i] *= checker_df.loc[i, "adj"]
-        inner_mat[distro.zones] = to_alter
+        inner_mat[distro.zones.index] = to_alter
         checkers[area] = checker_df
     if return_checkers:
         return pd.concat(checkers), inner_mat
@@ -389,7 +390,7 @@ def triply_constrained_furness(
         # first adjust to match cost bands; this is the 'third' constraint but
         # is done first as the other two need to be matched more closely
         if (checker_df["adj"] - 1).abs().max() > 5e-1:
-            dist_match(props, furnessed_mat)
+            furnessed_mat = dist_match(props, furnessed_mat)
             # pylint:enable=unsupported-assignment-operation, unsubscriptable-object
         # Adjust rows
         row_ach = np.sum(furnessed_mat, axis=1)
