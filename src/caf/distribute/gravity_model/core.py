@@ -82,11 +82,19 @@ class GravityModelResults:
                 errors.append(attr)
 
         if len(errors) > 0:
-            raise ValueError(
-                "To plot distributions, the target and achieved distributions"
-                " must have the same binning. The distributions have different "
-                + " and ".join(errors)
-            )
+            warnings.warn(
+            "To plot distributions, the target and achieved distributions"
+            " must have the same binning. The distributions have different "
+            + " and ".join(errors),
+            RuntimeWarning,
+            stacklevel=2,
+        )
+            
+#            raise ValueError(
+#                "To plot distributions, the target and achieved distributions"
+#                " must have the same binning. The distributions have different "
+#                + " and ".join(errors)
+#            )
 
         max_bin_edge = self.cost_distribution.max_vals
         min_bin_edge = self.cost_distribution.min_vals
@@ -201,7 +209,10 @@ class GravityModelResults:
         )
 
         # output matrix for area type, includes origin/destination information
-        value_dist_output = self.value_distribution
+        if type(self.value_distribution) is pd.DataFrame:
+            value_dist_output = self.value_distribution
+        else:
+            value_dist_output = pd.DataFrame(self.value_distribution)
 
         # pull the summary output
         summary_output = self.summary.to_frame(name="Value")
