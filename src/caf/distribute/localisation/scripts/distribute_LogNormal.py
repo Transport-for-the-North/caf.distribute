@@ -764,7 +764,7 @@ def main(cfg: DistributeConf):
 if __name__ == "__main__":
 
     distribute_config = DistributeConf.load_yaml(
-        pathlib.Path(__file__).parent / "distribute_config_car_with_sectoral_constraint.yml"
+        pathlib.Path(__file__).parent / "distribute_config_car.yml"
     )
 
     main(distribute_config)
